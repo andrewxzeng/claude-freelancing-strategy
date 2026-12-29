@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Times Square</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0a10; color: #f1f1f4; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; user-select: none; }
+  #view { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  .panel { position: absolute; background: rgba(12, 12, 18, .74); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; }
+  #controls { right: 20px; bottom: 76px; width: 208px; padding: 8px; }
+  [hidden] { display: none !important; }
+  button { white-space: nowrap; font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; padding: 7px 8px; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, .13); }
+  button:active { background: rgba(255, 255, 255, .24); }
+  button:focus-visible { outline: 2px solid #8fc1ff; outline-offset: 1px; }
+  #views button, #airViews button, .wide { display: block; width: 100%; text-align: left; }
+  .wide { margin-top: 4px; background: rgba(255, 255, 255, .09); }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin-top: 4px; }
+  #credit { margin: 6px 8px 0; font-size: 11px; color: #a9a9b4; }
+  #hud { left: 50%; top: 24px; transform: translateX(-50%); padding: 8px 16px; font-size: 16px; white-space: pre; }
+  #status { left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 12px 20px; max-width: 70%; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="hud" class="panel" hidden></div>
+<div id="controls" class="panel" hidden>
+  <div id="squareUI"><div id="views"></div>
+  <button id="driveButton" class="wide">Drive the taxi</button>
+  <button id="airButton" class="wide">All of Manhattan</button></div>
+  <div id="airUI" hidden><div id="airViews"></div>
+  <button id="backButton" class="wide">Back to Times Square</button></div>
+  <button id="lookButton" class="wide"></button>
+  <button id="wetButton" class="wide"></button>
+  <div id="drivePad" class="grid">
+    <button data-drive="left">Turn left</button><button data-drive="right">Turn right</button>
+    <button data-drive="slower">Slower</button><button data-drive="faster">Faster</button>
+    <button data-drive="lane">Change lane</button><button data-drive="view">Change view</button>
+  </div>
+  <div id="pad" class="grid">
+    <button data-hold="in">Zoom in</button><button data-hold="out">Zoom out</button>
+    <button data-hold="l">Turn left</button><button data-hold="r">Turn right</button>
+    <button data-hold="u">Tilt up</button><button data-hold="d">Tilt down</button>
+  </div>
+  <div id="credit">Map data © OpenStreetMap contributors, City of New York · Surfaces: Poly Haven</div>
+</div>
+<div id="status" class="panel" role="status">Loading…</div>
+<script src="city.js"></script>
+<script src="materials.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

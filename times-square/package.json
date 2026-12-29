@@ -1,0 +1,11 @@
+{
+  "name": "times-square-wallpaper",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --minify --format=iife --outfile=app.js --log-level=warning",
+    "zip": "npm run build && zip -q -9 -FS times-square.zip index.html app.js city.js manhattan.js materials.js LivelyInfo.json LivelyProperties.json thumbnail.png",
+    "test": "node tests/square.js && node tests/manhattan.js"
+  },
+  "dependencies": { "esbuild": "^0.28.2", "three": "^0.188.0" }
+}

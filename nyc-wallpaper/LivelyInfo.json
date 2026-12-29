@@ -1,0 +1,14 @@
+{
+  "AppVersion": "2.0.0.0",
+  "Title": "New York City 3D",
+  "Thumbnail": "thumbnail.png",
+  "Preview": null,
+  "Desc": "A photorealistic 3D New York you can fly around on your desktop. Needs a free Cesium ion token: right-click the wallpaper in Lively, choose Customise, and paste it in.",
+  "Author": "",
+  "License": "",
+  "Contact": "",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "--pause-event true",
+  "IsAbsolutePath": false
+}

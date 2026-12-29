@@ -1,0 +1,6 @@
+node_modules/
+*.zip
+times-square/app.js
+__pycache__/
+.env*
+*.log

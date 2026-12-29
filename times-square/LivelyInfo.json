@@ -1,0 +1,14 @@
+{
+  "AppVersion": "2.0.0.0",
+  "Title": "Times Square",
+  "Thumbnail": "thumbnail.png",
+  "Preview": null,
+  "Desc": "Drive a taxi through a detailed Times Square, or fly over all of Manhattan. Buildings and streets: City of New York. Shop names: © OpenStreetMap contributors. Surfaces: Poly Haven. No account or internet needed.",
+  "Author": "",
+  "License": "",
+  "Contact": "",
+  "Type": 1,
+  "FileName": "index.html",
+  "Arguments": "--pause-event true",
+  "IsAbsolutePath": false
+}

@@ -1,0 +1,63 @@
+{
+  "token": {
+    "text": "Cesium ion token",
+    "type": "textbox",
+    "value": "",
+    "help": "Free from ion.cesium.com, under Access Tokens"
+  },
+  "startView": {
+    "text": "View",
+    "type": "dropdown",
+    "value": 0,
+    "items": [
+      "Lower Manhattan",
+      "Midtown",
+      "Empire State Building",
+      "Times Square",
+      "Central Park",
+      "Brooklyn Bridge",
+      "Statue of Liberty"
+    ]
+  },
+  "drive": {
+    "text": "Drive a taxi at street level",
+    "type": "checkbox",
+    "value": false,
+    "help": "Starts from the chosen view"
+  },
+  "look": {
+    "text": "Look",
+    "type": "dropdown",
+    "value": 1,
+    "items": [
+      "Follow New York time",
+      "Day",
+      "Golden hour",
+      "Night",
+      "Neon",
+      "Hologram"
+    ]
+  },
+  "quality": {
+    "text": "Quality",
+    "type": "dropdown",
+    "value": 2,
+    "items": [
+      "Low (saves battery and data)",
+      "Balanced",
+      "High",
+      "Ultra (strong graphics card)"
+    ]
+  },
+  "drift": {
+    "text": "Drift slowly when idle",
+    "type": "checkbox",
+    "value": true,
+    "help": "Starts after 30 seconds and stops after 10 minutes to save data"
+  },
+  "controls": {
+    "text": "Show controls",
+    "type": "checkbox",
+    "value": true
+  }
+}

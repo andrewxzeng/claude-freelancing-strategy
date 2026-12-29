@@ -1,0 +1,566 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>New York City 3D</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #10151d; color: #eef1f5; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; user-select: none; }
+  #map, #map .cesium-widget, #map canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  #map canvas { cursor: grab; }
+  #map.dragging canvas { cursor: grabbing; }
+  .panel { background: rgba(16, 21, 29, .78); border: 1px solid rgba(255, 255, 255, .14); border-radius: 10px; }
+  /* Kept to the right and above the taskbar, clear of desktop icons. */
+  #controls { position: absolute; right: 20px; bottom: 96px; width: 208px; padding: 8px; }
+  #controls[hidden], #setup[hidden], #status[hidden] { display: none; }
+  button { white-space: nowrap; font: inherit; color: inherit; background: transparent; border: 0; border-radius: 6px; padding: 7px 8px; cursor: pointer; }
+  button:hover { background: rgba(255, 255, 255, .13); }
+  button:active { background: rgba(255, 255, 255, .24); }
+  button:focus-visible, input:focus-visible { outline: 2px solid #8fc1ff; outline-offset: 1px; }
+  #places button { display: block; width: 100%; text-align: left; }
+  .main { display: block; width: 100%; text-align: left; margin-top: 6px; background: rgba(255, 255, 255, .1); }
+  #controls [hidden], #hud[hidden] { display: none; }
+  #hud { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); padding: 8px 16px; font-size: 16px; white-space: pre; }
+  #drivePad { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; }
+  #driveButton { margin: 0 0 6px; }
+  #pad { display: grid; grid-template-columns: 1fr 1fr; gap: 2px; margin-top: 6px; padding-top: 6px; border-top: 1px solid rgba(255, 255, 255, .14); }
+  #credits { position: absolute; left: 20px; right: 20px; bottom: 56px; font-size: 11px; text-shadow: 0 1px 2px #000; }
+  #setup { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100% - 40px)); padding: 24px 26px; }
+  #setup h1 { font-size: 20px; font-weight: 600; margin: 0 0 10px; }
+  #setup ol { padding-left: 20px; margin: 0 0 16px; }
+  #setup li { margin: 5px 0; }
+  #setup a { color: #a9cfff; }
+  #setup form { display: flex; gap: 8px; }
+  #setup input { flex: 1; min-width: 0; font: inherit; color: inherit; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .25); border-radius: 6px; padding: 7px 9px; user-select: text; }
+  #setup form button { background: #2f6fbb; }
+  #status { position: absolute; left: 50%; bottom: 100px; transform: translateX(-50%); padding: 8px 14px; max-width: 70%; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="credits"></div>
+
+<div id="controls" class="panel" hidden>
+  <button id="driveButton" class="main">Drive a taxi here</button>
+  <div id="places"></div>
+  <div id="drivePad" hidden>
+    <button data-drive="left">Turn left</button><button data-drive="right">Turn right</button>
+    <button data-drive="slower">Slower</button><button data-drive="faster">Faster</button>
+    <button data-drive="view">Change view</button><button data-drive="exit">Exit car</button>
+  </div>
+  <button id="lookButton" class="main"></button>
+  <div id="pad">
+    <button data-hold="in">Zoom in</button><button data-hold="out">Zoom out</button>
+    <button data-hold="left">Turn left</button><button data-hold="right">Turn right</button>
+    <button data-hold="up">Tilt up</button><button data-hold="down">Tilt down</button>
+  </div>
+</div>
+
+<div id="setup" class="panel" hidden>
+  <h1>Add your free map token</h1>
+  <ol>
+    <li>Sign up at <a href="https://ion.cesium.com/signup" target="_blank" rel="noopener">ion.cesium.com</a>.</li>
+    <li>Open <b>Access Tokens</b> and copy the default token.</li>
+    <li>In Lively, right-click this wallpaper, choose <b>Customise</b>, and paste it into <b>Cesium ion token</b>.</li>
+  </ol>
+  <form id="tokenForm">
+    <input id="tokenInput" type="password" autocomplete="off" aria-label="Cesium ion token" placeholder="Or paste here in a browser">
+    <button>Load map</button>
+  </form>
+</div>
+<div id="status" class="panel" role="status" hidden></div>
+
+<div id="hud" class="panel" hidden></div>
+<script src="streets.js"></script>
+<script src="drive.js"></script>
+<script>
+"use strict";
+const CESIUM = "https://cdn.jsdelivr.net/npm/cesium@1.148.1/Build/Cesium/";
+window.CESIUM_BASE_URL = CESIUM;
+
+// lon, lat, target height (m), heading, pitch (deg), distance (m)
+const PLACES = [
+  ["Lower Manhattan", -74.0125, 40.7085, 120, 20, -22, 2300],
+  ["Midtown", -73.9815, 40.7555, 120, 200, -24, 2300],
+  ["Empire State Building", -73.98566, 40.74844, 200, 35, -18, 950],
+  ["Times Square", -73.98555, 40.75800, 30, 28, -34, 620],
+  ["Central Park", -73.9680, 40.7790, 10, 208, -22, 3400],
+  ["Brooklyn Bridge", -73.99690, 40.70610, 40, 312, -16, 1300],
+  ["Statue of Liberty", -74.04450, 40.68925, 25, 45, -14, 480],
+];
+const DRIFT_AFTER = 30e3, DRIFT_FOR = 10 * 60e3;
+const $ = (id) => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const rad = (d) => d * Math.PI / 180;
+
+const opts = { token: "", look: 1, drive: false, quality: 2, drift: true, controls: true };
+const cam = { lon: 0, lat: 0, h: 0, heading: 0, pitch: 0, range: 1 };
+let widget = null, tileset = null, loadedToken = "", loadId = 0;
+let paused = false, lastInput = performance.now(), flight = null, drag = null;
+const held = new Set();
+
+/* ---------- Lively hooks ---------- */
+let tokenTimer;
+function livelyPropertyListener(name, val) {
+  if (name === "token") {
+    // Lively calls this on every keystroke, so wait for the typing to stop.
+    clearTimeout(tokenTimer);
+    tokenTimer = setTimeout(() => setToken(val), 700);
+  } else if (name === "startView") goTo(Number(val), !!tileset);
+  else if (name === "look") { opts.look = Number(val); updateLook(); }
+  else if (name === "quality") { opts.quality = Number(val); applyQuality(); }
+  else if (name === "drive") { opts.drive = !!val; if (tileset) opts.drive ? startDrive() : stopDrive(); }
+  else if (name === "drift") { opts.drift = !!val; lastInput = performance.now(); }
+  else if (name === "controls") { opts.controls = !!val; showControls(); }
+}
+function livelyWallpaperPlaybackChanged(data) {
+  paused = !!JSON.parse(data).IsPaused;
+  if (widget) widget.useDefaultRenderLoop = !paused;
+  if (!paused) { lastInput = performance.now(); updateLook(); }
+}
+
+/* ---------- Setup and loading ---------- */
+function status(text) { $("status").textContent = text || ""; $("status").hidden = !text; }
+function showControls() {
+  $("controls").hidden = !(opts.controls && tileset);
+  for (const id of ["driveButton", "places", "pad"]) $(id).hidden = drive.on;
+  $("drivePad").hidden = !drive.on;
+  if (drive.on) updateHud();
+}
+function setToken(raw) {
+  const t = String(raw || "").trim();
+  if (t === loadedToken && tileset) return;
+  opts.token = t;
+  load();
+}
+function loadCesium() {
+  if (window.Cesium) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = CESIUM + "Cesium.js";
+    s.onload = resolve;
+    s.onerror = () => { s.remove(); reject(new Error("network")); };
+    document.head.append(s);
+  });
+}
+async function load() {
+  const id = ++loadId;
+  stopDrive();
+  if (tileset) { widget.scene.primitives.remove(tileset); tileset = null; }
+  loadedToken = "";
+  showControls();
+  if (!opts.token) { status(""); $("setup").hidden = false; return; }
+  $("setup").hidden = true;
+  status("Loading New York…");
+  try {
+    await loadCesium();
+    if (id !== loadId) return;
+    if (!widget) createWidget();
+    Cesium.Ion.defaultAccessToken = opts.token;
+    // Google Photorealistic 3D Tiles. Cesium's own helper for these remembers a
+    // failed request, so a corrected token would never work until a restart.
+    const ts = await Cesium.Cesium3DTileset.fromIonAssetId(2275207, { enableCollision: true });
+    if (id !== loadId) { ts.destroy(); return; }
+    ts.customShader = cityShader;
+    tileset = widget.scene.primitives.add(ts);
+    loadedToken = opts.token;
+    applyQuality();
+    showControls();
+    ts.initialTilesLoaded.addEventListener(() => status(""));
+    setTimeout(() => { if (id === loadId) status(""); }, 15000);
+    lastInput = performance.now();
+    render();
+    if (opts.drive) startDrive();
+  } catch (e) {
+    if (id !== loadId) return;
+    console.error(e);
+    const code = e && e.statusCode;
+    if (code === 401 || code === 403 || code === 404) {
+      status("Cesium didn't accept that token. Copy it again from ion.cesium.com and paste the whole thing.");
+      $("setup").hidden = false;
+    } else if (window.Cesium && !widget) {
+      status("3D graphics couldn't start. Check that hardware acceleration and your graphics driver are working.");
+    } else {
+      // Usually Wi-Fi that isn't up yet just after Windows starts.
+      status("Can't reach the map service. Trying again in 15 seconds.");
+      setTimeout(() => { if (id === loadId) load(); }, 15000);
+    }
+  }
+}
+function createWidget() {
+  widget = new Cesium.CesiumWidget("map", {
+    globe: false, baseLayer: false, skyBox: false, creditContainer: "credits",
+    requestRenderMode: true, maximumRenderTimeChange: Infinity,
+    targetFrameRate: 30, showRenderLoopErrors: false,
+    contextOptions: { webgl: { powerPreference: "high-performance" } },
+  });
+  const s = widget.scene;
+  // Cesium leaves the sky out when the plain globe is off, so add it back.
+  s.skyAtmosphere = new Cesium.SkyAtmosphere();
+  s.screenSpaceCameraController.enableInputs = false;
+  s.screenSpaceCameraController.enableCollisionDetection = false;
+  s.preRender.addEventListener(applyCamera);
+  widget.useDefaultRenderLoop = !paused;
+  createLook();
+}
+function render() { if (widget) widget.scene.requestRender(); }
+// detail: allowed error in pixels, so lower is sharper. scale: 0 ignores Windows
+// display scaling; 1 draws every real screen pixel; 1.5 draws extra and shrinks it.
+const QUALITY = [
+  { detail: 24, scale: 0, msaa: 2, cacheMB: 512 },
+  { detail: 12, scale: 1, msaa: 4, cacheMB: 1024 },
+  { detail: 6, scale: 1, msaa: 8, cacheMB: 1536 },
+  { detail: 4, scale: 1.5, msaa: 8, cacheMB: 2048 },
+];
+function applyQuality() {
+  if (!tileset) return;
+  const q = QUALITY[opts.quality] || QUALITY[2];
+  // Never draw more than about 5K across; it costs a lot and can't be seen.
+  widget.resolutionScale = q.scale ? Math.min(devicePixelRatio * q.scale, Math.max(devicePixelRatio, 5120 / innerWidth)) : 1;
+  widget.scene.msaaSamples = q.msaa;
+  tileset.maximumScreenSpaceError = q.detail;
+  tileset.dynamicScreenSpaceError = opts.quality < 2;   // otherwise keep distant buildings sharp too
+  tileset.cacheBytes = q.cacheMB * 1048576;
+  updateLook();
+}
+addEventListener("resize", applyQuality);
+
+/* ---------- Camera ---------- */
+function applyCamera() {
+  if (drive.on) { applyDriveCamera(); syncShader(); return; }
+  // Keep the camera itself above street level whatever the tilt.
+  cam.pitch = Math.min(cam.pitch, -Math.asin(clamp((45 - cam.h) / cam.range, 0.05, 0.95)));
+  const c = widget.camera;
+  c.lookAt(Cesium.Cartesian3.fromDegrees(cam.lon, cam.lat, cam.h),
+    new Cesium.HeadingPitchRange(cam.heading, cam.pitch, cam.range));
+  c.lookAtTransform(Cesium.Matrix4.IDENTITY);
+  syncShader();
+}
+function goTo(i, animate) {
+  const p = PLACES[i];
+  if (!p) return;
+  stopDrive();
+  const to = { lon: p[1], lat: p[2], h: p[3], heading: rad(p[4]), pitch: rad(p[5]), range: p[6] };
+  lastInput = performance.now();
+  if (!animate) { flight = null; Object.assign(cam, to); render(); return; }
+  const from = { ...cam };
+  const turn = Math.atan2(Math.sin(to.heading - from.heading), Math.cos(to.heading - from.heading));
+  const dist = Math.hypot((to.lon - from.lon) * 84300, (to.lat - from.lat) * 111000);
+  flight = { from, to, turn, hop: dist * 0.6, start: performance.now(), ms: clamp(1500 + dist * 0.35, 1500, 4500) };
+}
+function pan(dx, dy) {
+  const perPx = 2 * cam.range * Math.tan(widget.camera.frustum.fovy / 2) / innerHeight;
+  const right = -dx * perPx;
+  const fwd = dy * perPx / Math.max(0.35, Math.sin(-cam.pitch));
+  const sin = Math.sin(cam.heading), cos = Math.cos(cam.heading);
+  cam.lon = clamp(cam.lon + (right * cos + fwd * sin) / 84300, -74.35, -73.65);
+  cam.lat = clamp(cam.lat + (-right * sin + fwd * cos) / 111000, 40.48, 40.95);
+}
+const zoom = (f) => { cam.range = clamp(cam.range * f, 150, 14000); };
+const MOVES = {
+  in: (t) => zoom(Math.exp(-1.1 * t)), out: (t) => zoom(Math.exp(1.1 * t)),
+  left: (t) => { cam.heading -= 0.7 * t; }, right: (t) => { cam.heading += 0.7 * t; },
+  up: (t) => { cam.pitch = clamp(cam.pitch + 0.5 * t, rad(-89), rad(-5)); },
+  down: (t) => { cam.pitch = clamp(cam.pitch - 0.5 * t, rad(-89), rad(-5)); },
+  north: (t) => pan(0, 500 * t), south: (t) => pan(0, -500 * t),
+  west: (t) => pan(500 * t, 0), east: (t) => pan(-500 * t, 0),
+};
+let prev = performance.now();
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min(0.1, (now - prev) / 1000);
+  prev = now;
+  if (paused || !tileset) return;
+  if (drive.on) return driveTick(dt, now);
+  if (flight) {
+    const k = clamp((now - flight.start) / flight.ms, 0, 1), e = k * k * (3 - 2 * k), { from: a, to: b } = flight;
+    for (const key of ["lon", "lat", "h", "pitch", "range"]) cam[key] = a[key] + (b[key] - a[key]) * e;
+    cam.heading = a.heading + flight.turn * e;
+    cam.range += flight.hop * Math.sin(Math.PI * e);
+    if (k === 1) flight = null;
+    lastInput = now;
+    render();
+  } else if (held.size) {
+    held.forEach((m) => MOVES[m](dt));
+    lastInput = now;
+    render();
+  } else if (opts.drift && !drag) {
+    const idle = now - lastInput;
+    if (idle > DRIFT_AFTER && idle < DRIFT_AFTER + DRIFT_FOR) { cam.heading += 0.012 * dt; render(); }
+  }
+}
+
+/* ---------- Input ---------- */
+// Lively forwards left click and movement only: no wheel or right button, and
+// no reliable e.buttons. The wheel and keys below work in a browser, or in
+// Lively when it is set to forward the keyboard.
+const map = $("map");
+map.addEventListener("mousedown", (e) => {
+  if (e.button !== 0 || !tileset) return;
+  flight = null;
+  drag = { x: e.clientX, y: e.clientY, sawButtons: false };
+  map.classList.add("dragging");
+});
+addEventListener("mousemove", (e) => {
+  if (!drag) return;
+  if (e.buttons & 1) drag.sawButtons = true;
+  else if (drag.sawButtons) return endInput();
+  if (drive.on) {
+    drive.lookYaw = clamp(drive.lookYaw + (e.clientX - drag.x) * -0.004, -2.6, 2.6);
+    drive.lookPitch = clamp(drive.lookPitch + (e.clientY - drag.y) * 0.003, -0.4, 1.1);
+  } else pan(e.clientX - drag.x, e.clientY - drag.y);
+  drag.x = e.clientX; drag.y = e.clientY;
+  lastInput = performance.now();
+  render();
+});
+function endInput() { drag = null; held.clear(); map.classList.remove("dragging"); }
+addEventListener("mouseup", endInput);
+addEventListener("blur", endInput);
+document.addEventListener("mouseleave", endInput);
+map.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  if (!tileset || drive.on) return;
+  flight = null;
+  zoom(Math.exp(clamp(e.deltaY, -200, 200) * 0.0015));
+  lastInput = performance.now();
+  render();
+}, { passive: false });
+
+for (const b of document.querySelectorAll("[data-hold]")) {
+  const move = b.dataset.hold;
+  b.addEventListener("mousedown", (e) => { if (e.button === 0) { flight = null; held.add(move); } });
+  b.addEventListener("mouseleave", () => held.delete(move));
+  // detail is 0 when the button is pressed from the keyboard.
+  b.addEventListener("click", (e) => { if (e.detail === 0) { flight = null; MOVES[move](0.25); render(); } });
+}
+PLACES.forEach((p, i) => {
+  const b = document.createElement("button");
+  b.textContent = p[0];
+  b.addEventListener("click", () => goTo(i, true));
+  $("places").append(b);
+});
+const KEYS = { w: "north", s: "south", a: "west", d: "east", arrowup: "north", arrowdown: "south", arrowleft: "west", arrowright: "east", q: "left", e: "right", r: "up", f: "down", "+": "in", "=": "in", "-": "out" };
+const DRIVE_KEYS = { a: "left", arrowleft: "left", d: "right", arrowright: "right", w: "faster", arrowup: "faster", s: "slower", arrowdown: "slower", v: "view", escape: "exit" };
+$("driveButton").addEventListener("click", startDrive);
+for (const b of document.querySelectorAll("[data-drive]")) b.addEventListener("click", () => driveCommand(b.dataset.drive));
+addEventListener("keydown", (e) => {
+  if (drive.on) { const c = DRIVE_KEYS[e.key.toLowerCase()]; if (c && !e.repeat && !e.ctrlKey && !e.metaKey) driveCommand(c); return; }
+  const m = KEYS[e.key.toLowerCase()];
+  if (m && tileset && e.target.tagName !== "INPUT" && !e.ctrlKey && !e.metaKey) { flight = null; held.add(m); }
+});
+addEventListener("keyup", (e) => { const m = KEYS[e.key.toLowerCase()]; if (m) held.delete(m); });
+$("tokenForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const t = $("tokenInput").value.trim();
+  if (!t) return;
+  try { localStorage.setItem("ionToken", t); } catch {}
+  setToken(t);
+});
+
+/* ---------- Lighting ---------- */
+function sunAltitude(date) { // degrees at New York, accurate to about a degree
+  const d = date / 864e5 - 10957.5;
+  const g = rad(357.529 + 0.98560028 * d);
+  const L = rad(280.459 + 0.98564736 * d + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g));
+  const tilt = rad(23.439), dec = Math.asin(Math.sin(tilt) * Math.sin(L));
+  const ra = Math.atan2(Math.cos(tilt) * Math.sin(L), Math.cos(L));
+  const ha = rad((280.46062 + 360.98564737 * d - 73.98) % 360) - ra, lat = rad(40.75);
+  return Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(ha)) * 180 / Math.PI;
+}
+const LOOKS = ["New York time", "Day", "Golden hour", "Night", "Neon", "Hologram"];
+// night/gold/neon/holo weights, fog colour, fog distance (m), sky at the horizon and overhead
+const STYLES = {
+  day:   { w: [0, 0, 0, 0], fog: [.66, .76, .88], len: 26000, low: [.74, .84, .94], high: [.20, .43, .75] },
+  gold:  { w: [0, 1, 0, 0], fog: [.93, .58, .36], len: 9000, low: [1, .66, .36], high: [.26, .29, .52] },
+  night: { w: [1, 0, 0, 0], fog: [.10, .09, .15], len: 9000, low: [.20, .15, .21], high: [.012, .02, .055] },
+  neon:  { w: [1, 0, 1, 0], fog: [.20, .05, .29], len: 5500, low: [.48, .10, .46], high: [.03, .02, .13] },
+  holo:  { w: [0, 0, 0, 1], fog: [.004, .03, .055], len: 7000, low: [.01, .13, .19], high: [.002, .008, .02] },
+};
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+function blend(a, b, t) {
+  return { w: mix(a.w, b.w, t), fog: mix(a.fog, b.fog, t), len: a.len + (b.len - a.len) * t, low: mix(a.low, b.low, t), high: mix(a.high, b.high, t) };
+}
+function currentStyle() {
+  if (opts.look) return STYLES[["", "day", "gold", "night", "neon", "holo"][opts.look]] || STYLES.day;
+  const alt = sunAltitude(Date.now());
+  return alt > 4 ? blend(STYLES.gold, STYLES.day, clamp((alt - 4) / 10, 0, 1))
+    : blend(STYLES.night, STYLES.gold, clamp((alt + 7) / 9, 0, 1));
+}
+
+const CITY_GLSL = `
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+// Lit windows on a grid that doubles in size with distance, so they never shimmer.
+// Each stretch of wall gets its own window size, habits and colour.
+vec3 windows(vec2 m, float scale, float neon, float block, float px) {
+  float a = hash(vec2(block, 3.)), b = hash(vec2(block, 9.)), k = hash(vec2(block, 27.));
+  vec2 size = vec2(mix(1.9, 5.5, a * a), mix(3.2, 4.6, b)) * scale, id = floor(m / size), f = fract(m / size);
+  float gap = mix(.08, .28, k);
+  vec2 e = clamp(vec2(px) / size, .01, .25);   // soften window edges by about a pixel
+  float top = mix(.7, .9, a);
+  float pane = smoothstep(gap - e.x, gap + e.x, f.x) * smoothstep(1. - gap + e.x, 1. - gap - e.x, f.x)
+    * smoothstep(.25 - e.y, .25 + e.y, f.y) * smoothstep(top + e.y, top - e.y, f.y);
+  float busy = mix(.04, .5, b * b);
+  if (k > .72) busy *= step(.55, hash(vec2(id.y, block))) * 2.;      // offices: whole floors lit
+  else if (k < .18) busy *= step(.5, hash(vec2(id.x, block))) * 2.;  // stairwells and shafts
+  float on = step(1. - busy, hash(id + block)) * mix(.4, 1.2, hash(id + 19.));
+  float c = hash(id + 41.) * .5 + hash(vec2(block, 51.)) * .5;
+  vec3 warm = c < .55 ? vec3(1., .64, .30) : (c < .75 ? vec3(1., .88, .68) : vec3(.68, .85, 1.));
+  vec3 loud = a < .4 ? vec3(1., .10, .62) : (a < .78 ? vec3(.06, .85, 1.) : vec3(.55, .22, 1.));
+  return pane * on * mix(warm, loud, neon * .8);
+}
+void fragmentMain(FragmentInput fsInput, inout czm_modelMaterial material) {
+  vec3 ec = fsInput.attributes.positionEC;
+  vec3 p = (u_toCity * vec4(ec, 1.)).xyz;
+  vec3 n = normalize(mat3(u_toCity) * cross(dFdx(ec), dFdy(ec)));
+  float h = p.z + dot(p.xy, p.xy) / 12742000. + 32.;   // metres above the harbour
+  float up = smoothstep(.45, .8, abs(n.z)), wall = 1. - up;
+  vec3 tex = pow(material.diffuse, vec3(1. / 2.2));   // Cesium hands over linear colour
+  float lum = dot(tex, vec3(.3, .59, .11));
+  vec3 col = tex;
+
+  // Snap walls to Manhattan's street grid, 29 degrees off north.
+  vec2 av = vec2(.4848, .8746), st = vec2(.8746, -.4848);
+  bool facesAvenue = abs(dot(n.xy, av)) > abs(dot(n.xy, st));
+  float along = facesAvenue ? dot(p.xy, st) : dot(p.xy, av);
+  float block = floor(along / 27.) + floor((facesAvenue ? dot(p.xy, av) : dot(p.xy, st)) / 40.) * 57. + (facesAvenue ? .5 : 0.);
+  block = mod(block, 971.);
+
+  if (u_style.y > 0.) {
+    float sun = max(dot(n, normalize(vec3(-.82, -.42, .38))), 0.);
+    vec3 g = tex * (vec3(.50, .43, .60) + sun * vec3(1.3, .74, .34));
+    g += wall * smoothstep(.55, .95, sun) * vec3(.34, .17, .05);
+    col = mix(col, g, u_style.y);
+  }
+  if (u_style.x > 0.) {
+    float neon = u_style.z;
+    float moon = .55 + .45 * max(dot(n, normalize(vec3(.4, -.5, .75))), 0.);
+    vec3 g = mix(vec3(lum), tex, .65) * moon * mix(vec3(.30, .34, .48), vec3(.34, .22, .52), neon);
+    vec2 m = vec2(along, h);
+    float level = max(0., log2(max(length(ec) * u_pixel * 2.6 / 3.4, 1.)));
+    vec3 w = mix(windows(m, exp2(floor(level)), neon, block, length(ec) * u_pixel), windows(m, exp2(floor(level) + 1.), neon, block, length(ec) * u_pixel), fract(level));
+    // Light the dark glass in the photo more than the masonry, and leave trees alone.
+    float glass = mix(1.15, .3, smoothstep(.3, .62, lum)), leaf = smoothstep(.01, .05, tex.g - max(tex.r, tex.b));
+    g += w * wall * smoothstep(7., 14., h) * glass * (1. - leaf);
+    // Street light: pools on the ground, spilling up the lowest floors. Water stays dark.
+    float land = smoothstep(1.5, 4.5, h);
+    vec2 cell = fract(vec2(dot(p.xy, av), dot(p.xy, st)) / 30.) - .5;
+    float pool = mix(exp(-dot(cell, cell) * 8.), .37, smoothstep(2500., 5000., length(ec)));
+    vec3 lamp = mix(vec3(1., .55, .20), mix(vec3(1., .12, .55), vec3(.1, .65, 1.), hash(floor(p.xy / 240.))), neon);
+    g += lamp * land * (up * pool * .55 + wall * .30) * exp(-max(h - 6., 0.) / 14.);
+    if (u_car.w > 0.) {   // headlights
+      vec3 d = p - u_car.xyz;
+      float ahead = dot(d.xy, u_carDir), off = abs(dot(d.xy, vec2(u_carDir.y, -u_carDir.x)));
+      float beam = smoothstep(2., 6., ahead) * (1. - smoothstep(.12, .42, off / max(ahead + 3., 1.))) * exp(-ahead / 22.) * exp(-max(d.z, 0.) / 3.);
+      g += tex * vec3(1., .93, .78) * beam * 1.5;
+    }
+    col = mix(col, g, u_style.x);
+  }
+  if (u_style.w > 0.) {
+    float px = length(ec) * u_pixel, gap = 9. * exp2(max(0., ceil(log2(px * 5. / 9.))));
+    float floors = 1. - smoothstep(px * .5, px * 1.7, abs(fract(h / gap + .5) - .5) * gap);
+    float ribs = 1. - smoothstep(px * .5, px * 1.7, abs(fract(along / gap + .5) - .5) * gap);
+    vec3 tint = mix(vec3(.02, .50, .72), vec3(.55, .95, 1.), smoothstep(20., 330., h));
+    vec3 g = tint * (.05 + lum * .16) + tint * wall * (floors * .75 + ribs * .28) + tint * up * smoothstep(12., 200., h) * .2;
+    col = mix(col, g, u_style.w);
+  }
+  float fog = 1. - exp(-pow(length(ec) / u_fogLength, 1.4));
+  fog *= mix(1., .55, smoothstep(0., 400., h));
+  material.diffuse = pow(max(mix(col, u_fog, fog), 0.), vec3(2.2));
+}`;
+const FINISH_GLSL = `
+uniform sampler2D colorTexture; uniform sampler2D depthTexture;
+uniform vec3 low; uniform vec3 high; uniform vec4 style; uniform vec3 view;
+in vec2 v_textureCoordinates;
+float h21(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main() {
+  vec2 uv = v_textureCoordinates;
+  vec3 c = texture(colorTexture, uv).rgb;
+  float depth = czm_readDepth(depthTexture, uv);
+  if (depth >= .9999995 || depth <= 0.) {   // empty sky, allowing for rounding
+    float el = view.x + atan((uv.y - .5) * 2. * view.y);
+    float az = view.z + atan((uv.x - .5) * 2. * view.y * czm_viewport.z / czm_viewport.w);
+    vec3 sky = mix(low, high, 1. - exp(-max(el, 0.) * 4.5));
+    vec2 g = vec2(az, el) * 160., q = fract(g) - .5;
+    sky += step(.985, h21(floor(g))) * smoothstep(.14, 0., length(q)) * smoothstep(.06, .3, el) * max(style.x, style.w) * .8;
+    c += sky;
+  }
+  float grey = dot(c, vec3(.3, .59, .11));
+  c = mix(vec3(grey), c, 1.12);
+  c = mix(c, c * c * (3. - 2. * c), .3 * (1. - style.x));
+  vec2 v = uv - .5;
+  c *= 1. - dot(v, v) * .55;
+  c += (h21(gl_FragCoord.xy) - .5) / 255.;
+  out_FragColor = vec4(c, 1.);
+}`;
+let cityShader = null, finish = null, style = STYLES.day, toCity = null;
+function createLook() {
+  const { UniformType: T, Cartesian3: C3, Cartesian4: C4, Matrix4: M4 } = Cesium, s = widget.scene;
+  toCity = M4.inverse(Cesium.Transforms.eastNorthUpToFixedFrame(C3.fromDegrees(-73.985, 40.75, 0)), new M4());
+  cityShader = new Cesium.CustomShader({
+    lightingModel: Cesium.LightingModel.UNLIT,
+    uniforms: {
+      u_toCity: { type: T.MAT4, value: M4.clone(M4.IDENTITY) },
+      u_style: { type: T.VEC4, value: new C4() },
+      u_fog: { type: T.VEC3, value: new C3() },
+      u_fogLength: { type: T.FLOAT, value: 1e4 },
+      u_car: { type: T.VEC4, value: new C4() },
+      u_carDir: { type: T.VEC2, value: new Cesium.Cartesian2(0, 1) },
+      u_pixel: { type: T.FLOAT, value: 0.001 },
+    },
+    fragmentShaderText: CITY_GLSL,
+  });
+  s.skyAtmosphere.show = false;
+  s.backgroundColor = Cesium.Color.BLACK;
+  s.postProcessStages.fxaa.enabled = true;
+  finish = s.postProcessStages.add(new Cesium.PostProcessStage({
+    fragmentShader: FINISH_GLSL,
+    uniforms: {
+      low: () => C3.fromArray(style.low), high: () => C3.fromArray(style.high), style: () => C4.fromArray(style.w),
+      view: () => new C3(widget.camera.pitch, Math.tan(widget.camera.frustum.fovy / 2), widget.camera.heading),
+    },
+  }));
+  updateLook();
+}
+function syncShader() {
+  if (!cityShader) return;
+  if (!drive.on) cityShader.setUniform("u_car", new Cesium.Cartesian4());
+  const c = widget.camera;
+  // Working relative to the city, not the Earth's centre, keeps window edges steady.
+  cityShader.setUniform("u_toCity", Cesium.Matrix4.multiply(toCity, c.inverseViewMatrix, new Cesium.Matrix4()));
+  cityShader.setUniform("u_pixel", 2 * Math.tan(c.frustum.fovy / 2) / widget.scene.drawingBufferHeight);
+}
+function taxiSun() { // from the south-west, 50 degrees up, as an Earth-fixed direction
+  return Cesium.Matrix4.multiplyByPointAsVector(Cesium.Matrix4.inverse(toCity, new Cesium.Matrix4()), Cesium.Cartesian3.normalize(new Cesium.Cartesian3(.45, .45, -.77), new Cesium.Cartesian3()), new Cesium.Cartesian3());
+}
+function updateLook() {
+  $("lookButton").textContent = "Look: " + (LOOKS[opts.look] || LOOKS[0]);
+  if (!cityShader) return;
+  style = currentStyle();
+  cityShader.setUniform("u_style", Cesium.Cartesian4.fromArray(style.w));
+  cityShader.setUniform("u_fog", Cesium.Cartesian3.fromArray(style.fog));
+  cityShader.setUniform("u_fogLength", style.len);
+  // Only the taxi uses scene lighting; the city carries its own.
+  widget.scene.light = new Cesium.DirectionalLight({ direction: taxiSun(), intensity: 2.6 - 2.1 * style.w[0] });
+  const bloom = widget.scene.postProcessStages.bloom;
+  bloom.enabled = opts.quality > 0 && style.w[0] + style.w[3] > 0.3;
+  Object.assign(bloom.uniforms, { contrast: 110, brightness: -0.22, delta: 1.2, sigma: 3, stepSize: 1.6 });
+  render();
+}
+$("lookButton").addEventListener("click", () => { opts.look = (opts.look + 1) % LOOKS.length; lastInput = performance.now(); updateLook(); });
+setInterval(() => { if (!paused) updateLook(); }, 60e3);
+
+/* ---------- Start ---------- */
+goTo(0, false);
+updateLook();
+requestAnimationFrame(tick);
+// Lively delivers the saved token just after load; give it a moment before asking.
+setTimeout(() => {
+  if (opts.token) return;
+  let saved = "";
+  try { saved = localStorage.getItem("ionToken") || ""; } catch {}
+  setToken(saved);
+}, 1500);
+</script>
+</body>
+</html>

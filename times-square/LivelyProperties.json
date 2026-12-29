@@ -1,0 +1,49 @@
+{
+  "look": {
+    "type": "dropdown",
+    "value": 1,
+    "text": "Time of day",
+    "items": [
+      "Follow New York time",
+      "Night",
+      "Dusk",
+      "Day"
+    ]
+  },
+  "quality": {
+    "type": "dropdown",
+    "value": 2,
+    "text": "Quality",
+    "items": [
+      "Low",
+      "Balanced",
+      "High",
+      "Ultra"
+    ]
+  },
+  "wet": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Wet streets"
+  },
+  "drive": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Drive the taxi"
+  },
+  "aerial": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Show all of Manhattan from above"
+  },
+  "smooth": {
+    "type": "checkbox",
+    "value": false,
+    "text": "Smoother motion (60 fps, uses more power)"
+  },
+  "controls": {
+    "type": "checkbox",
+    "value": true,
+    "text": "Show buttons"
+  }
+}
